@@ -20,7 +20,7 @@
 - `src/components/play/VideoLoadingOverlay.tsx`：加载遮罩层级为 `z-[35]`，避免遮挡顶部导航。
 - `src/styles/artplayer-controls.css`：播放器使用 `isolation` 和 `translateZ(0)` 隔离堆叠/合成层，避免滚动时盖住顶部导航；不添加无效的控制栏底部 padding 覆盖。
 - `src/lib/client-cache.ts`：缓存读取优先内存/localStorage，服务端缓存异步写入，减少首页缓存读写的 HTTP 阻塞。
-- `src/app/HomeClient.tsx`：详情与即将上映请求去重（每个条目/页面只请求一次）；首屏加载遮罩最多展示 1.5 秒并按分区展示骨架；移除热门短剧为空时的全量重刷；修正 storageType 读取。
+- `src/app/HomeClient.tsx`：详情与即将上映请求去重（每个条目/页面只请求一次）；移除首屏加载遮罩并按分区展示骨架；移除热门短剧为空时的全量重刷；修正 storageType 读取。
 - `src/hooks/useWatchingUpdates.ts`：追番更新在页面空闲后执行，移除逐条重复 `/api/playrecords` 请求，复用共享播放记录查询。
 - `src/hooks/usePlayRecordsQuery.ts`、`src/hooks/useContinueWatchingQueries.ts`、`src/hooks/useUserMenuQueries.ts`：播放记录与收藏复用同一 TanStack Query 缓存键，避免首页重复请求。
 - `src/lib/shortdrama.client.ts`：短剧推荐缓存忽略历史遗留的空数组。
