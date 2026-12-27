@@ -18,8 +18,8 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { playRecordsQueryOptions } from './usePlayRecordsQuery';
+import { remindersQueryOptions } from './useRemindersQuery';
 import type { PlayRecord } from '@/lib/types';
-import type { Reminder } from '@/lib/db.client';
 
 // ============================================================================
 // Constants
@@ -273,14 +273,7 @@ export function useWatchingUpdatesQuery(options?: {
         },
       });
 
-      const reminders = await queryClient.ensureQueryData({
-        queryKey: ['reminders'],
-        queryFn: async () => {
-          const response = await fetch('/api/reminders');
-          if (!response.ok) throw new Error('Failed to fetch reminders');
-          return await response.json() as Record<string, Reminder>;
-        },
-      });
+      const reminders = await queryClient.ensureQueryData(remindersQueryOptions);
 
       let updatedCount = 0;
       let continueWatchingCount = 0;

@@ -517,3 +517,20 @@ html:not(.dark) .hover\:bg-slate-50:hover {
 .animate-shake-in {
   animation: shake-in 0.35s ease-out forwards;
 }
+
+/* Route navigation progress bar */
+@keyframes route-progress {
+  0% {
+    transform: translateX(-100%);
+  }
+  50% {
+    transform: translateX(30%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+.route-progress-bar {
+  animation: route-progress 1.2s ease-in-out infinite;
+}

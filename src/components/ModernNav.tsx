@@ -11,6 +11,7 @@ import { FastLink } from './FastLink';
 import { ThemeToggle } from './ThemeToggle';
 import { UserMenu } from './UserMenu';
 import { useSite } from './SiteProvider';
+import { isLocalStorageMode } from '@/lib/storage-mode';
 
 interface NavItem {
   icon: any;
@@ -36,6 +37,7 @@ const userEmbyConfigOptions = () => queryOptions({
   },
   staleTime: 5 * 60 * 1000,
   retry: false,
+  enabled: !isLocalStorageMode(),
 });
 
 const publicSourcesOptions = () => queryOptions({
@@ -47,6 +49,7 @@ const publicSourcesOptions = () => queryOptions({
   },
   staleTime: 5 * 60 * 1000,
   retry: false,
+  enabled: !isLocalStorageMode(),
 });
 
 export default function ModernNav({ showAIButton = false, onAIButtonClick }: ModernNavProps = {}) {
@@ -204,7 +207,7 @@ export default function ModernNav({ showAIButton = false, onAIButtonClick }: Mod
         <div className='max-w-[2560px] mx-auto px-4 sm:px-6 md:px-8 lg:px-12 xl:px-16 2xl:px-20'>
           <div className='flex items-center justify-between h-16 gap-4'>
             {/* Logo */}
-            <FastLink href='/' className='shrink-0'>
+            <FastLink href='/' onClick={() => setActive('/')} className='shrink-0'>
               <div className='text-xl font-bold bg-linear-to-r from-green-600 via-emerald-600 to-teal-600 dark:from-green-400 dark:via-emerald-400 dark:to-teal-400 bg-clip-text text-transparent'>
                 {siteName}
               </div>

@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import { usePathname } from 'next/navigation';
+import { isLocalStorageMode } from '@/lib/storage-mode';
 
 /**
  * 会话追踪组件
@@ -15,6 +16,11 @@ export function SessionTracker() {
       try {
         // 如果在登录页面，跳过检测（登录页面会自己记录）
         if (pathname === '/login') {
+          return;
+        }
+
+        // localStorage 模式没有服务端用户统计，跳过请求
+        if (isLocalStorageMode()) {
           return;
         }
 

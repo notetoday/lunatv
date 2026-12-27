@@ -16,11 +16,18 @@
 ### 当前本地定制清单
 
 - `src/app/api/ai-recommend/route.ts`：AI 请求 120 秒超时；无法解析响应时返回明确错误提示。
-- `src/components/FastLink.tsx`：移除 `startTransition` 包裹 `router.push`，避免 App Router 点击偶发丢失导航。
+- `src/components/FastLink.tsx`：移除 `startTransition` 包裹 `router.push`，避免 App Router 点击偶发丢失导航；hover/focus 时按需 `router.prefetch`（省流量/慢网跳过）；点击时派发导航开始事件。
 - `src/components/play/VideoLoadingOverlay.tsx`：加载遮罩层级为 `z-[35]`，避免遮挡顶部导航。
 - `src/styles/artplayer-controls.css`：播放器使用 `isolation` 和 `translateZ(0)` 隔离堆叠/合成层，避免滚动时盖住顶部导航；不添加无效的控制栏底部 padding 覆盖。
 - `src/lib/client-cache.ts`：缓存读取优先内存/localStorage，服务端缓存异步写入，减少首页缓存读写的 HTTP 阻塞；localStorage 模式下跳过无效的服务端缓存请求。
 - `src/app/HomeClient.tsx`：详情与即将上映请求去重（每个条目/页面只请求一次）；移除首屏加载遮罩并按分区展示骨架；移除热门短剧为空时的全量重刷；修正 storageType 读取。
+- `src/components/RouteProgress.tsx`、`src/lib/navigation-events.ts`、`src/components/RouteLoadingSkeleton.tsx`、`src/app/{search,douban,shortdrama,source-browser,release-calendar,live,emby,play-stats}/loading.tsx`：导航顶部进度条与路由级骨架屏，提供即时跳转反馈。
+- `src/components/RouteWarmup.tsx`：空闲预热路由补充搜索、动漫、综艺、即将上映。
+- `src/lib/storage-mode.ts`、`src/lib/db.client.ts`、`src/hooks/useFavoritesQuery.ts`、`src/hooks/useRemindersQuery.ts`、`src/hooks/usePlayRecordsQuery.ts`、`src/hooks/useWatchingUpdates.ts`、`src/hooks/usePlayStatsQueries.ts`、`src/components/SessionTracker.tsx`、`src/app/login/page.tsx`：localStorage 模式直接读取本地数据，跳过无意义的收藏/提醒/播放记录/统计 API 请求；追番更新复用共享提醒查询。
+- `src/app/api/image-proxy/route.ts`：进程内 LRU 缓存（30 分钟、最多 300 条/32MB，单图上限 2MB）与并发请求去重，保持原有 SSRF 校验、超时与缓存响应头。
+- `src/lib/image-load-queue.ts`、`src/hooks/useQueuedImage.ts`、`src/components/VideoCard.tsx`、`src/components/ShortDramaCard.tsx`：客户端图片加载队列（最多 3 个并发，高优先级优先），避免海报请求占满同源连接阻塞导航 RSC。
+- `src/app/douban/page.tsx`、`src/app/shortdrama/page.tsx`、`src/app/search/page.tsx`：列表/搜索查询 `staleTime` 提升至 5 分钟并延长 `gcTime`，减少返回页面重复请求。
+- `src/components/HeroBanner.tsx`：背景图 `quality` 由 100 调整为 85，降低首屏图片体积。
 - `src/hooks/useWatchingUpdates.ts`：追番更新在页面空闲后执行，移除逐条重复 `/api/playrecords` 请求，复用共享播放记录查询。
 - `src/hooks/usePlayRecordsQuery.ts`、`src/hooks/useContinueWatchingQueries.ts`、`src/hooks/useUserMenuQueries.ts`：播放记录与收藏复用同一 TanStack Query 缓存键，避免首页重复请求。
 - `src/hooks/useFavoritesQuery.ts`、`src/hooks/useRemindersQuery.ts`：收藏/提醒状态检查复用共享列表查询，避免每张卡片重复请求 `/api/favorites` 和 `/api/reminders`。

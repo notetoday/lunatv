@@ -8,6 +8,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
 
 import { CURRENT_VERSION } from '@/lib/version';
+import { isLocalStorageMode } from '@/lib/storage-mode';
 import { checkForUpdates, UpdateStatus } from '@/lib/version_check';
 
 import { useSite } from '@/components/SiteProvider';
@@ -185,11 +186,13 @@ function LoginPageClient() {
         // 记录登入时间
         const loginTime = Date.now();
         try {
-          await fetch('/api/user/my-stats', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ loginTime })
-          });
+          if (!isLocalStorageMode()) {
+            await fetch('/api/user/my-stats', {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ loginTime })
+            });
+          }
           // 更新 localStorage 记录
           localStorage.setItem('lastRecordedLogin', loginTime.toString());
         } catch (error) {

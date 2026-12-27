@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import type { MouseEvent, ReactNode } from 'react';
+import type { FocusEvent, MouseEvent, ReactNode } from 'react';
+import { emitNavigationStart } from '@/lib/navigation-events';
 
 interface FastLinkProps {
   href: string;
@@ -44,6 +45,20 @@ interface FastLinkProps {
  * 2. forceRefresh: Hard browser navigation bypassing React
  * 3. useTransitionNav: Non-blocking navigation using React 18's startTransition
  */
+const prefetchedHrefs = new Set<string>();
+
+function shouldSkipPrefetch() {
+  if (typeof navigator === 'undefined') return true;
+  const connection = (navigator as Navigator & {
+    connection?: { saveData?: boolean; effectiveType?: string };
+  }).connection;
+  return (
+    connection?.saveData === true ||
+    connection?.effectiveType === 'slow-2g' ||
+    connection?.effectiveType === '2g'
+  );
+}
+
 export function FastLink({
   href,
   children,
@@ -56,6 +71,21 @@ export function FastLink({
   rel,
 }: FastLinkProps) {
   const router = useRouter();
+
+  const prefetch = () => {
+    if (forceRefresh || target === '_blank') return;
+    if (href.startsWith('http://') || href.startsWith('https://')) return;
+    if (prefetchedHrefs.has(href) || shouldSkipPrefetch()) return;
+    prefetchedHrefs.add(href);
+    try {
+      router.prefetch(href);
+    } catch {
+      prefetchedHrefs.delete(href);
+    }
+  };
+
+  const handleMouseEnter = () => prefetch();
+  const handleFocus = (_e: FocusEvent<HTMLAnchorElement>) => prefetch();
 
   // Handle click events
   const handleClick = (e: MouseEvent<HTMLAnchorElement>) => {
@@ -85,6 +115,19 @@ export function FastLink({
       return;
     }
 
+    if (typeof window !== 'undefined') {
+      const target = new URL(href, window.location.href);
+      if (
+        target.pathname === window.location.pathname &&
+        target.search === window.location.search
+      ) {
+        router.push(href);
+        return;
+      }
+    }
+
+    emitNavigationStart();
+
     // Mode 2/3: Standard Next.js navigation.
     // Note: router.push must NOT be wrapped in startTransition - doing so
     // causes Next's App Router to intermittently drop the navigation on click
@@ -97,6 +140,8 @@ export function FastLink({
     <Link
       href={href}
       onClick={handleClick}
+      onMouseEnter={handleMouseEnter}
+      onFocus={handleFocus}
       className={className}
       prefetch={false}
       aria-label={ariaLabel}

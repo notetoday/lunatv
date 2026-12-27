@@ -333,7 +333,7 @@ function HeroBanner({
                 fill
                 className="object-cover object-center"
                 priority={index === 0}
-                quality={100}
+                quality={85}
                 sizes="100vw"
                 unoptimized={item.backdrop?.includes('/l/') || item.backdrop?.includes('/l_ratio_poster/') || false}
               />

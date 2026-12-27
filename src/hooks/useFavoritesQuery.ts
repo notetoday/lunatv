@@ -11,6 +11,7 @@
 
 import { useQuery, queryOptions } from '@tanstack/react-query';
 import type { Favorite } from '@/lib/types';
+import { getAllFavorites, isLocalStorageMode } from '@/lib/db.client';
 
 // ============================================================================
 // Query Options
@@ -22,6 +23,10 @@ import type { Favorite } from '@/lib/types';
 export const favoritesQueryOptions = queryOptions({
   queryKey: ['favorites'] as const,
   queryFn: async (): Promise<Record<string, Favorite>> => {
+    if (isLocalStorageMode()) {
+      return (await getAllFavorites()) as Record<string, Favorite>;
+    }
+
     const response = await fetch('/api/favorites');
 
     if (!response.ok) {
@@ -87,13 +92,19 @@ export function useFavoritesArrayQuery(options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: ['favorites', 'array'] as const,
     queryFn: async () => {
-      const response = await fetch('/api/favorites');
+      let data: Record<string, Favorite>;
 
-      if (!response.ok) {
-        throw new Error(`Failed to fetch favorites: ${response.status}`);
+      if (isLocalStorageMode()) {
+        data = (await getAllFavorites()) as Record<string, Favorite>;
+      } else {
+        const response = await fetch('/api/favorites');
+
+        if (!response.ok) {
+          throw new Error(`Failed to fetch favorites: ${response.status}`);
+        }
+
+        data = await response.json() as Record<string, Favorite>;
       }
-
-      const data = await response.json() as Record<string, Favorite>;
 
       // 转换为数组并排序
       const favoritesArray = Object.entries(data).map(([key, favorite]) => ({

@@ -14,9 +14,13 @@ type IdleWindow = Window & {
 // 常用路由预热列表
 const DEFAULT_WARMUP_ROUTES = [
   '/',
+  '/search',
   '/douban?type=movie',
   '/douban?type=tv',
+  '/douban?type=anime',
+  '/douban?type=show',
   '/shortdrama',
+  '/release-calendar',
   '/live',
   '/source-browser',
 ];

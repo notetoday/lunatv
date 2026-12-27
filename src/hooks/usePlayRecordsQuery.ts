@@ -18,6 +18,7 @@
 import { useMemo } from 'react';
 import { useQuery, queryOptions } from '@tanstack/react-query';
 import type { PlayRecord } from '@/lib/types';
+import { getAllPlayRecords, isLocalStorageMode } from '@/lib/db.client';
 
 // ============================================================================
 // Query Options（可复用的查询配置）
@@ -34,6 +35,10 @@ import type { PlayRecord } from '@/lib/types';
 export const playRecordsQueryOptions = queryOptions({
   queryKey: ['playRecords'] as const,
   queryFn: async (): Promise<Record<string, PlayRecord>> => {
+    if (isLocalStorageMode()) {
+      return await getAllPlayRecords();
+    }
+
     const response = await fetch('/api/playrecords');
 
     if (!response.ok) {
@@ -148,13 +153,20 @@ export function usePlayRecordQuery(
   return useQuery({
     queryKey: ['playRecords', 'single', source, id] as const,
     queryFn: async () => {
-      const response = await fetch('/api/playrecords');
+      let data: Record<string, PlayRecord>;
 
-      if (!response.ok) {
-        throw new Error(`Failed to fetch play records: ${response.status}`);
+      if (isLocalStorageMode()) {
+        data = await getAllPlayRecords();
+      } else {
+        const response = await fetch('/api/playrecords');
+
+        if (!response.ok) {
+          throw new Error(`Failed to fetch play records: ${response.status}`);
+        }
+
+        data = await response.json() as Record<string, PlayRecord>;
       }
 
-      const data = await response.json() as Record<string, PlayRecord>;
       const key = `${source}+${id}`;
 
       return data[key] || null;

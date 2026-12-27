@@ -4,6 +4,7 @@ import { useQuery, useQueryClient, queryOptions } from '@tanstack/react-query';
 import type { PlayStatsResult } from '@/lib/types';
 import { useWatchingUpdatesQuery as useWatchingUpdates } from './useWatchingUpdates';
 import type { ReleaseCalendarItem } from '@/lib/types';
+import { isLocalStorageMode } from '@/lib/storage-mode';
 
 /**
  * Query options for admin play stats
@@ -77,7 +78,7 @@ const userStatsOptions = () => queryOptions({
 export function useUserStatsQuery(enabled: boolean) {
   return useQuery({
     ...userStatsOptions(),
-    enabled,
+    enabled: enabled && !isLocalStorageMode(),
   });
 }
 

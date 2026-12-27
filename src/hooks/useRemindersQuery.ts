@@ -10,6 +10,7 @@
  */
 
 import { useQuery, queryOptions } from '@tanstack/react-query';
+import { getAllReminders, isLocalStorageMode } from '@/lib/db.client';
 import type { Reminder } from '@/lib/db.client';
 
 // ============================================================================
@@ -22,6 +23,10 @@ import type { Reminder } from '@/lib/db.client';
 export const remindersQueryOptions = queryOptions({
   queryKey: ['reminders'] as const,
   queryFn: async (): Promise<Record<string, Reminder>> => {
+    if (isLocalStorageMode()) {
+      return await getAllReminders();
+    }
+
     const response = await fetch('/api/reminders');
 
     if (!response.ok) {
@@ -87,13 +92,19 @@ export function useRemindersArrayQuery(options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: ['reminders', 'array'] as const,
     queryFn: async () => {
-      const response = await fetch('/api/reminders');
+      let data: Record<string, Reminder>;
 
-      if (!response.ok) {
-        throw new Error(`Failed to fetch reminders: ${response.status}`);
+      if (isLocalStorageMode()) {
+        data = await getAllReminders();
+      } else {
+        const response = await fetch('/api/reminders');
+
+        if (!response.ok) {
+          throw new Error(`Failed to fetch reminders: ${response.status}`);
+        }
+
+        data = await response.json() as Record<string, Reminder>;
       }
-
-      const data = await response.json() as Record<string, Reminder>;
 
       // 转换为数组并排序
       const remindersArray = Object.entries(data).map(([key, reminder]) => ({

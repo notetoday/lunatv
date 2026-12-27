@@ -16,6 +16,7 @@ import React, {
 import { useQueryClient } from '@tanstack/react-query';
 
 import { useLongPress } from '@/hooks/useLongPress';
+import { useQueuedImage } from '@/hooks/useQueuedImage';
 import { useToggleFavoriteMutation } from '@/hooks/useFavoritesMutations';
 import { useToggleReminderMutation } from '@/hooks/useRemindersMutations';
 import { useDeletePlayRecordMutation } from '@/hooks/usePlayRecordsMutations';
@@ -118,6 +119,10 @@ const VideoCard = forwardRef<VideoCardHandle, VideoCardProps>(function VideoCard
   const [imageLoaded, setImageLoaded] = useState(() =>
     loadedImageUrls.has(processImageUrl(poster))
   ); // 图片加载状态
+  const { src: queuedPosterSrc, release: releasePoster } = useQueuedImage(
+    processImageUrl(poster),
+    priority,
+  );
   const [showMobileActions, setShowMobileActions] = useState(false);
   const [searchFavorited, setSearchFavorited] = useState<boolean | null>(null); // 搜索结果的收藏状态
   const [showAIChat, setShowAIChat] = useState(false); // AI问片弹窗
@@ -933,8 +938,9 @@ const VideoCard = forwardRef<VideoCardHandle, VideoCardProps>(function VideoCard
           {/* 骨架屏 */}
           {!isLoading && <ImagePlaceholder aspectRatio='aspect-[2/3]' />}
           {/* 图片 */}
+          {queuedPosterSrc && (
           <Image
-            src={processImageUrl(actualPoster)}
+            src={queuedPosterSrc}
             alt={actualTitle}
             fill
             sizes="(max-width: 640px) 33vw, (max-width: 768px) 25vw, (max-width: 1024px) 20vw, 16vw"
@@ -948,6 +954,7 @@ const VideoCard = forwardRef<VideoCardHandle, VideoCardProps>(function VideoCard
             decoding='async'
             quality={75}
             onLoad={() => {
+              releasePoster();
               loadedImageUrls.add(processImageUrl(actualPoster));
               if (!imageLoaded) {
                 setIsLoading(true);
@@ -955,6 +962,7 @@ const VideoCard = forwardRef<VideoCardHandle, VideoCardProps>(function VideoCard
               }
             }}
             onError={(e) => {
+              releasePoster();
               // 图片加载失败时的处理
               const img = e.target as HTMLImageElement;
               if (origin === 'live') {
@@ -989,6 +997,7 @@ const VideoCard = forwardRef<VideoCardHandle, VideoCardProps>(function VideoCard
               return false;
             }}
           />
+          )}
 
           {/* 悬浮遮罩 - 玻璃态效果 */}
           <div

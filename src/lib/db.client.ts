@@ -16,6 +16,7 @@
 
 import { QueryClient } from '@tanstack/react-query';
 import { getAuthInfoFromBrowserCookie } from './auth';
+import { getStorageType } from './storage-mode';
 import { UserPlayStat, SkipSegment, EpisodeSkipConfig } from './types';
 import type { PlayRecord } from './types';
 
@@ -114,19 +115,11 @@ const PLAY_RECORDS_CACHE_EXPIRE_TIME = 5 * 60 * 1000; // 播放记录5分钟缓�
 // 注意：豆瓣缓存配置已迁移到 douban.client.ts
 
 // ---- 环境变量 ----
-const STORAGE_TYPE = (() => {
-  const raw =
-    (typeof window !== 'undefined' &&
-      (window as any).RUNTIME_CONFIG?.STORAGE_TYPE) ||
-    (process.env.STORAGE_TYPE as
-      | 'localstorage'
-      | 'redis'
-      | 'upstash'
-      | 'kvrocks'
-      | undefined) ||
-    'localstorage';
-  return raw;
-})();
+const STORAGE_TYPE = getStorageType();
+
+export function isLocalStorageMode(): boolean {
+  return STORAGE_TYPE === 'localstorage';
+}
 
 // ---------------- 搜索历史相关常量 ----------------
 // 搜索历史最大保存条数

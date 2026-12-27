@@ -8,6 +8,7 @@ import { memo, useEffect, useState, useCallback } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { useLongPress } from '@/hooks/useLongPress';
+import { useQueuedImage } from '@/hooks/useQueuedImage';
 import { useToggleFavoriteMutation } from '@/hooks/useFavoritesMutations';
 import { useIsFavoritedQuery } from '@/hooks/useFavoritesQuery';
 import { isAIRecommendFeatureDisabled } from '@/lib/ai-recommend.client';
@@ -182,6 +183,10 @@ function ShortDramaCard({
     drama.cover && /^https?:\/\/([^/]+\.)?tyyswimg3\.com\//i.test(drama.cover)
       ? drama.cover
       : proxyCover;
+  const { src: queuedCoverSrc, release: releaseCover } = useQueuedImage(
+    preferredCover,
+    priority,
+  );
 
   const formatUpdateTime = (updateTime: string) => {
     try {
@@ -231,30 +236,34 @@ function ShortDramaCard({
             }}
           />
 
-          <img
-            src={preferredCover}
-            alt={drama.name}
-            className={`h-full w-full object-cover transition-all duration-700 ease-out ${
-              imageLoaded ? 'opacity-100 blur-0 scale-100 group-hover:scale-105' : 'opacity-0 blur-md scale-105'
-            }`}
-            loading={priority ? undefined : 'lazy'}
-            fetchPriority={priority ? 'high' : 'low'}
-            decoding='async'
-            onLoad={() => {
-              loadedImageUrls.add(drama.cover);
-              setImageLoaded(true);
-            }}
-            onError={(e) => {
-              const img = e.target as HTMLImageElement;
-              if (proxyCover !== preferredCover && !img.dataset.proxyFallback) {
-                img.dataset.proxyFallback = 'true';
-                img.src = proxyCover;
-                return;
-              }
-              img.src = '/placeholder-cover.jpg';
-              setImageLoaded(true);
-            }}
-          />
+          {queuedCoverSrc && (
+            <img
+              src={queuedCoverSrc}
+              alt={drama.name}
+              className={`h-full w-full object-cover transition-all duration-700 ease-out ${
+                imageLoaded ? 'opacity-100 blur-0 scale-100 group-hover:scale-105' : 'opacity-0 blur-md scale-105'
+              }`}
+              loading={priority ? undefined : 'lazy'}
+              fetchPriority={priority ? 'high' : 'low'}
+              decoding='async'
+              onLoad={() => {
+                releaseCover();
+                loadedImageUrls.add(drama.cover);
+                setImageLoaded(true);
+              }}
+              onError={(e) => {
+                releaseCover();
+                const img = e.target as HTMLImageElement;
+                if (proxyCover !== preferredCover && !img.dataset.proxyFallback) {
+                  img.dataset.proxyFallback = 'true';
+                  img.src = proxyCover;
+                  return;
+                }
+                img.src = '/placeholder-cover.jpg';
+                setImageLoaded(true);
+              }}
+            />
+          )}
 
           {/* 悬浮播放按钮 - 玻璃态效果 */}
           <div className="absolute inset-0 flex items-center justify-center bg-linear-to-t from-black/80 via-black/20 to-transparent backdrop-blur-[2px] opacity-0 transition-all duration-300 group-hover:opacity-100">

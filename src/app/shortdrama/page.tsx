@@ -35,8 +35,8 @@ const shortDramaListOptions = (selectedCategory: number | null) =>
       return lastPage.hasMore ? allPages.length + 1 : undefined;
     },
     enabled: !!selectedCategory,
-    staleTime: 2 * 60 * 1000,
-    gcTime: 5 * 60 * 1000,
+    staleTime: 5 * 60 * 1000,
+    gcTime: 15 * 60 * 1000,
   });
 
 export default function ShortDramaPage() {
