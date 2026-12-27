@@ -656,41 +656,37 @@ export async function scrapeTVHomepage(retryCount = 0): Promise<ReleaseCalendarI
   }
 }
 
+const SCRAPE_CACHE_TTL_MS = 8 * 60 * 60 * 1000;
+let scrapeCache: { data: ReleaseCalendarItem[]; at: number } | null = null;
+let scrapeInFlight: Promise<ReleaseCalendarItem[]> | null = null;
+
 /**
- * 抓取所有数据（顺序执行，避免并发失败）
+ * 抓取所有数据（并发抓取 4 个页面，减少首次加载等待）
  */
-export async function scrapeAllReleases(): Promise<ReleaseCalendarItem[]> {
+async function fetchAllReleases(): Promise<ReleaseCalendarItem[]> {
   try {
     console.log('📅 开始抓取发布日历数据...');
 
-    // 抓取电影时间表数据
-    console.log('🎬 抓取电影时间表数据...');
-    const movies = await scrapeMovieReleases();
-    console.log(`✅ 电影时间表数据抓取完成: ${movies.length} 部`);
+    const [moviesRes, moviesHomepageRes, tvShowsRes, tvHomepageRes] = await Promise.allSettled([
+      scrapeMovieReleases(),
+      scrapeMovieHomepage(),
+      scrapeTVReleases(),
+      scrapeTVHomepage(),
+    ]);
 
-    // 添加随机延迟
-    await randomDelay(2000, 4000);
+    const pick = (result: PromiseSettledResult<ReleaseCalendarItem[]>, label: string) => {
+      if (result.status === 'fulfilled') {
+        console.log(`✅ ${label}抓取完成: ${result.value.length} 部`);
+        return result.value;
+      }
+      console.error(`❌ ${label}抓取失败:`, result.reason);
+      return [];
+    };
 
-    // 抓取电影首页数据（包含2026年1月）
-    console.log('🎬 抓取电影首页数据（2026年）...');
-    const moviesHomepage = await scrapeMovieHomepage();
-    console.log(`✅ 电影首页数据抓取完成: ${moviesHomepage.length} 部`);
-
-    // 添加随机延迟
-    await randomDelay(2000, 4000);
-
-    // 抓取电视剧时间表数据
-    console.log('📺 抓取电视剧时间表数据...');
-    const tvShows = await scrapeTVReleases();
-    console.log(`✅ 电视剧时间表数据抓取完成: ${tvShows.length} 部`);
-
-    // 添加随机延迟
-    await randomDelay(2000, 4000);
-
-    // 抓取电视剧首页数据（包含2026年1月）
-    console.log('📺 抓取电视剧首页数据（2026年）...');
-    const tvHomepage = await scrapeTVHomepage();
-    console.log(`✅ 电视剧首页数据抓取完成: ${tvHomepage.length} 部`);
+    const movies = pick(moviesRes, '电影时间表数据');
+    const moviesHomepage = pick(moviesHomepageRes, '电影首页数据');
+    const tvShows = pick(tvShowsRes, '电视剧时间表数据');
+    const tvHomepage = pick(tvHomepageRes, '电视剧首页数据');
 
     // 合并所有数据，去重（按title和releaseDate去重）
     const allItems = [...movies, ...moviesHomepage, ...tvShows, ...tvHomepage];
@@ -707,6 +703,35 @@ export async function scrapeAllReleases(): Promise<ReleaseCalendarItem[]> {
   }
 }
 
+export async function scrapeAllReleases(forceRefresh = false): Promise<ReleaseCalendarItem[]> {
+  if (
+    !forceRefresh &&
+    scrapeCache &&
+    Date.now() - scrapeCache.at < SCRAPE_CACHE_TTL_MS
+  ) {
+    return scrapeCache.data;
+  }
+
+  if (!forceRefresh && scrapeInFlight) {
+    return scrapeInFlight;
+  }
+
+  const run = fetchAllReleases();
+  scrapeInFlight = run;
+
+  try {
+    const data = await run;
+    if (data.length > 0) {
+      scrapeCache = { data, at: Date.now() };
+    }
+    return data;
+  } finally {
+    if (scrapeInFlight === run) {
+      scrapeInFlight = null;
+    }
+  }
+}
+
 /**
  * 获取发布日历数据（带缓存）
  */
@@ -718,6 +743,7 @@ export async function getReleaseCalendar(options: {
   dateTo?: string;
   limit?: number;
   offset?: number;
+  forceRefresh?: boolean;
 } = {}): Promise<{
   items: ReleaseCalendarItem[];
   total: number;
@@ -725,7 +751,7 @@ export async function getReleaseCalendar(options: {
 }> {
   try {
     // 获取所有数据
-    const allItems = await scrapeAllReleases();
+    const allItems = await scrapeAllReleases(options.forceRefresh);
 
     // 应用过滤条件
     let filteredItems = allItems;
@@ -779,13 +805,13 @@ export async function getReleaseCalendar(options: {
 /**
  * 获取过滤器选项
  */
-export async function getFilters(): Promise<{
+export async function getFilters(forceRefresh = false): Promise<{
   types: Array<{ value: 'movie' | 'tv'; label: string; count: number }>;
   regions: Array<{ value: string; label: string; count: number }>;
   genres: Array<{ value: string; label: string; count: number }>;
 }> {
   try {
-    const allItems = await scrapeAllReleases();
+    const allItems = await scrapeAllReleases(forceRefresh);
 
     // 统计类型
     const typeCount = { movie: 0, tv: 0 };

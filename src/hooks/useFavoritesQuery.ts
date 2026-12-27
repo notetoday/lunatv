@@ -136,23 +136,13 @@ export function useIsFavoritedQuery(
   id: string,
   options?: { enabled?: boolean }
 ) {
-  return useQuery({
-    queryKey: ['favorites', 'check', source, id] as const,
-    queryFn: async () => {
-      const response = await fetch('/api/favorites');
-
-      if (!response.ok) {
-        throw new Error(`Failed to fetch favorites: ${response.status}`);
-      }
-
-      const data = await response.json() as Record<string, Favorite>;
-      const key = `${source}+${id}`;
-
-      return !!data[key];
-    },
-    staleTime: 5 * 60 * 1000,
-    gcTime: 10 * 60 * 1000,
-    retry: 1,
-    enabled: options?.enabled,
+  const query = useQuery({
+    ...favoritesQueryOptions,
+    enabled: options?.enabled !== false && !!source && !!id,
   });
+
+  return {
+    ...query,
+    data: query.data ? !!query.data[`${source}+${id}`] : undefined,
+  };
 }

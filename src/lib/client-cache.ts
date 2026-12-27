@@ -5,6 +5,14 @@ interface MemoryCacheEntry {
 
 const memoryCache = new Map<string, MemoryCacheEntry>();
 
+function shouldUseServerCache(): boolean {
+  if (typeof window === 'undefined') return false;
+  const runtimeStorageType = (window as any).RUNTIME_CONFIG?.STORAGE_TYPE;
+  const storageType =
+    runtimeStorageType || process.env.NEXT_PUBLIC_STORAGE_TYPE || 'localstorage';
+  return storageType !== 'localstorage';
+}
+
 function readFromLocalStorage(key: string): { data: any; expireAt?: number } | null {
   if (typeof localStorage === 'undefined') return null;
 
@@ -44,6 +52,10 @@ export class ClientCache {
       return localCached.data;
     }
 
+    if (!shouldUseServerCache()) {
+      return null;
+    }
+
     try {
       const response = await fetch(`/api/cache?key=${encodeURIComponent(key)}`);
       if (!response.ok) {
@@ -67,7 +79,7 @@ export class ClientCache {
 
     memoryCache.set(key, { data, expireAt });
 
-    if (expireSeconds && typeof localStorage !== 'undefined') {
+    if (typeof localStorage !== 'undefined') {
       try {
         localStorage.setItem(
           key,
@@ -79,6 +91,10 @@ export class ClientCache {
         );
       } catch {
       }
+    }
+
+    if (!shouldUseServerCache()) {
+      return;
     }
 
     fetch('/api/cache', {
@@ -107,6 +123,10 @@ export class ClientCache {
       }
     }
 
+    if (!shouldUseServerCache()) {
+      return;
+    }
+
     try {
       const response = await fetch(`/api/cache?key=${encodeURIComponent(key)}`, {
         method: 'DELETE',
@@ -121,6 +141,10 @@ export class ClientCache {
   }
 
   static async clearExpired(prefix?: string): Promise<void> {
+    if (!shouldUseServerCache()) {
+      return;
+    }
+
     try {
       const url = prefix ? `/api/cache?prefix=${encodeURIComponent(prefix)}` : '/api/cache';
       const response = await fetch(url, {

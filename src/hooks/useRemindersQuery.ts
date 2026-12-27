@@ -140,23 +140,13 @@ export function useIsRemindedQuery(
   id: string,
   options?: { enabled?: boolean }
 ) {
-  return useQuery({
-    queryKey: ['reminders', 'check', source, id] as const,
-    queryFn: async () => {
-      const response = await fetch('/api/reminders');
-
-      if (!response.ok) {
-        throw new Error(`Failed to fetch reminders: ${response.status}`);
-      }
-
-      const data = await response.json() as Record<string, Reminder>;
-      const key = `${source}+${id}`;
-
-      return !!data[key];
-    },
-    staleTime: 5 * 60 * 1000,
-    gcTime: 10 * 60 * 1000,
-    retry: 1,
-    enabled: options?.enabled,
+  const query = useQuery({
+    ...remindersQueryOptions,
+    enabled: options?.enabled !== false && !!source && !!id,
   });
+
+  return {
+    ...query,
+    data: query.data ? !!query.data[`${source}+${id}`] : undefined,
+  };
 }

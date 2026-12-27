@@ -307,7 +307,7 @@ export default function ShortDramaPage() {
               endReachedThreshold={3}
               restoreKey={`shortdrama:cat:${selectedCategory ?? ''}${isSearchMode ? `:search:${trimmedQuery}` : ''}`}
               renderItem={(drama, index) => (
-                <ShortDramaCard drama={drama} priority={index < 30} />
+                <ShortDramaCard drama={drama} priority={index < 6} />
               )}
             />
           ) : (

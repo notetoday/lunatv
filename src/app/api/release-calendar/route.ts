@@ -110,8 +110,9 @@ export async function GET(request: NextRequest) {
         dateTo: dateTo || undefined,
         limit,
         offset,
+        forceRefresh: refresh,
       }),
-      getFilters(),
+      getFilters(refresh),
     ]);
 
     const result: ReleaseCalendarResult = {
@@ -124,7 +125,7 @@ export async function GET(request: NextRequest) {
     // 💾 更新数据库缓存（仅在获取完整数据时）
     if (!type && !region && !genre && !dateFrom && !dateTo && offset === 0) {
       console.log('📊 获取完整数据，更新数据库缓存...');
-      const allData = await getReleaseCalendar({});
+      const allData = await getReleaseCalendar({ forceRefresh: refresh });
       const cacheData = {
         items: allData.items,
         total: allData.total,
@@ -168,8 +169,8 @@ export async function POST(request: NextRequest) {
 
     // 重新获取数据
     const [calendarData, filters] = await Promise.all([
-      getReleaseCalendar({}),
-      getFilters(),
+      getReleaseCalendar({ forceRefresh: true }),
+      getFilters(true),
     ]);
 
     // 更新数据库缓存

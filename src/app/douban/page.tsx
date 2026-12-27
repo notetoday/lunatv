@@ -530,7 +530,7 @@ function DoubanPageClient() {
                           isBangumi={type === 'anime' && primarySelection === '每日放送'}
                           aiEnabled={aiEnabled}
                           aiCheckComplete={aiCheckComplete}
-                          priority={index < 30}
+                          priority={index < 6}
                         />
                       </div>
                     );

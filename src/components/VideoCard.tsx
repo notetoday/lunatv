@@ -944,6 +944,8 @@ const VideoCard = forwardRef<VideoCardHandle, VideoCardProps>(function VideoCard
             referrerPolicy='no-referrer'
             loading={priority ? undefined : 'lazy'}
             priority={priority}
+            fetchPriority={priority ? 'high' : 'low'}
+            decoding='async'
             quality={75}
             onLoad={() => {
               loadedImageUrls.add(processImageUrl(actualPoster));
