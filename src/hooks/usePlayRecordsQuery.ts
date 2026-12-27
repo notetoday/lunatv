@@ -15,6 +15,7 @@
  * - 自动请求去重：多个组件同时调用只发一次请求
  */
 
+import { useMemo } from 'react';
 import { useQuery, queryOptions } from '@tanstack/react-query';
 import type { PlayRecord } from '@/lib/types';
 
@@ -108,31 +109,19 @@ export function usePlayRecordsQuery(options?: { enabled?: boolean }) {
  * ```
  */
 export function usePlayRecordsArrayQuery(options?: { enabled?: boolean }) {
-  return useQuery({
-    queryKey: ['playRecords', 'array'] as const,
-    queryFn: async () => {
-      const response = await fetch('/api/playrecords');
-
-      if (!response.ok) {
-        throw new Error(`Failed to fetch play records: ${response.status}`);
-      }
-
-      const data = await response.json() as Record<string, PlayRecord>;
-
-      // 转换为数组并排序
-      const recordsArray = Object.entries(data).map(([key, record]) => ({
-        ...record,
-        key,
-      }));
-
-      // 按保存时间降序排序
-      return recordsArray.sort((a, b) => b.save_time - a.save_time);
-    },
-    staleTime: 5 * 60 * 1000,
-    gcTime: 10 * 60 * 1000,
-    retry: 1,
+  const query = useQuery({
+    ...playRecordsQueryOptions,
     enabled: options?.enabled,
   });
+
+  const data = useMemo<Array<PlayRecord & { key: string }> | undefined>(() => {
+    if (!query.data) return undefined;
+    return Object.entries(query.data)
+      .map(([key, record]) => ({ ...record, key }))
+      .sort((a, b) => b.save_time - a.save_time);
+  }, [query.data]);
+
+  return { ...query, data };
 }
 
 // ============================================================================

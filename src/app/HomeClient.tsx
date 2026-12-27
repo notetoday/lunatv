@@ -10,7 +10,7 @@ import { useQuery, queryOptions } from '@tanstack/react-query';
 import {
   BangumiCalendarData,
 } from '@/lib/bangumi.client';
-import { cleanExpiredCache, clearRecommendsCache } from '@/lib/shortdrama-cache';
+import { cleanExpiredCache } from '@/lib/shortdrama-cache';
 import { ShortDramaItem, ReleaseCalendarItem } from '@/lib/types';
 import { useClearFavoritesMutation } from '@/hooks/useFavoritesMutations';
 import { useClearRemindersMutation } from '@/hooks/useRemindersMutations';
@@ -155,6 +155,7 @@ function HomeClient({ initialConfig }: {
   const [showClearFavoritesDialog, setShowClearFavoritesDialog] = useState(false);
   const [showClearRemindersDialog, setShowClearRemindersDialog] = useState(false);
   const [requireClearConfirmation, setRequireClearConfirmation] = useState(false);
+  const [loadingOverlayExpired, setLoadingOverlayExpired] = useState(false);
 
   // 🔥 使用 useMemo 确保 config 对象引用稳定，避免 hooks 数量变化
   const stableConfig = useMemo(() => ({
@@ -195,7 +196,6 @@ function HomeClient({ initialConfig }: {
     isLoading: homeLoading,
     isFetching: homeFetching,
     errors: homeErrors,
-    refetch: refetchHomeData,
   } = useHomePageQueries(stableConfig);
 
   const { announcement } = useSite();
@@ -456,7 +456,9 @@ function HomeClient({ initialConfig }: {
   // 🚀 TanStack Query - 追番更新后台检查（30分钟自动刷新）
   // 在主页启用，让 query 保持 active 状态，refetchInterval 才能工作
   const authInfo = getAuthInfoFromBrowserCookie();
-  const storageType = typeof window !== 'undefined' ? localStorage.getItem('storageType') : null;
+  const storageType = typeof window !== 'undefined'
+    ? (window as any).RUNTIME_CONFIG?.STORAGE_TYPE || 'localstorage'
+    : 'localstorage';
   const showWatchingUpdates = authInfo?.username && storageType !== 'localstorage';
   useWatchingUpdatesQuery({
     enabled: showWatchingUpdates, // 只在登录且非 localStorage 模式时启用
@@ -583,9 +585,6 @@ function HomeClient({ initialConfig }: {
     // 清理过期缓存
     cleanExpiredCache().catch(console.error);
 
-    // 清除可能缓存了空数据的短剧推荐缓存
-    clearRecommendsCache().catch(console.error);
-
     // 🔥 配置已经从服务端传入，不需要客户端再次获取
 
     // 🚀 TanStack Query 会自动加载数据，无需手动调用
@@ -600,134 +599,190 @@ function HomeClient({ initialConfig }: {
     };
   }, []);
 
-  // 如果首页数据加载完成但热门短剧为空，强制刷新（可能之前缓存了空数据）
   useEffect(() => {
-    if (homeData && homeData.hotShortDramas.length === 0 && !homeLoading) {
-      console.log('[TanStack Query] 热门短剧为空，强制刷新首页数据');
-      refetchHomeData();
-    }
-  }, [homeData, homeLoading, refetchHomeData]);
+    const timer = setTimeout(() => setLoadingOverlayExpired(true), 1500);
+    return () => clearTimeout(timer);
+  }, []);
 
-  // 🚀 当 GlobalCache 数据加载完成后，延迟加载详情数据
+  const scheduledMovieDetailsRef = useRef<Set<string>>(new Set());
+  const scheduledTvDetailsRef = useRef<Set<string>>(new Set());
+  const scheduledAnimeDetailsRef = useRef<Set<string>>(new Set());
+  const scheduledVarietyDetailsRef = useRef<Set<string>>(new Set());
+  const detailTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
+  const releaseCalendarLoadedRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      detailTimersRef.current.forEach(clearTimeout);
+      detailTimersRef.current = [];
+    };
+  }, []);
+
+  // 🚀 延迟加载详情数据
   // 🔥 只加载显示模块的详情，节省带宽和性能
   useEffect(() => {
     if (!homeData) return;
 
     // 延迟加载电影详情 - 只在显示电影模块时加载
     if (state.homePageConfig.showHotMovies && homeData.hotMovies.length > 0) {
-      setTimeout(() => {
-        Promise.all(
-          homeData.hotMovies.slice(0, 2).map(async (movie) => {
-            try {
-              const detailsRes = await getDoubanDetails(movie.id);
-              if (detailsRes.code === 200 && detailsRes.data) {
-                return {
-                  id: movie.id,
-                  plot_summary: detailsRes.data.plot_summary,
-                  backdrop: detailsRes.data.backdrop,
-                  trailerUrl: detailsRes.data.trailerUrl,
-                };
+      const pendingMovies = homeData.hotMovies
+        .slice(0, 2)
+        .filter((movie) => !scheduledMovieDetailsRef.current.has(String(movie.id)));
+      if (pendingMovies.length > 0) {
+        pendingMovies.forEach((movie) => scheduledMovieDetailsRef.current.add(String(movie.id)));
+        const timer = setTimeout(() => {
+          Promise.all(
+            pendingMovies.map(async (movie) => {
+              try {
+                const detailsRes = await getDoubanDetails(movie.id);
+                if (detailsRes.code === 200 && detailsRes.data) {
+                  return {
+                    id: movie.id,
+                    plot_summary: detailsRes.data.plot_summary,
+                    backdrop: detailsRes.data.backdrop,
+                    trailerUrl: detailsRes.data.trailerUrl,
+                  };
+                }
+              } catch (error) {
+                console.warn(`获取电影 ${movie.id} 详情失败:`, error);
               }
-            } catch (error) {
-              console.warn(`获取电影 ${movie.id} 详情失败:`, error);
-            }
-            return null;
-          })
-        ).then((results) => {
-          dispatch({
-            type: 'UPDATE_HOT_MOVIES',
-            payload: (prev) => {
-              const base = prev.length > 0 ? prev : homeData.hotMovies;
-              return base.map(m => {
-                const detail = results.find(r => r?.id === m.id);
-                return detail ? { ...m, ...detail } : m;
-              });
-            }
+              return null;
+            })
+          ).then((results) => {
+            dispatch({
+              type: 'UPDATE_HOT_MOVIES',
+              payload: (prev) => {
+                const base = prev.length > 0 ? prev : homeData.hotMovies;
+                return base.map(m => {
+                  const detail = results.find(r => r?.id === m.id);
+                  return detail ? { ...m, ...detail } : m;
+                });
+              }
+            });
           });
-        });
-      }, 2000);
+        }, 2000);
+        detailTimersRef.current.push(timer);
+      }
     }
 
     // 延迟加载剧集详情 - 只在显示剧集模块时加载
     if (state.homePageConfig.showHotTvShows && homeData.hotTvShows.length > 0) {
-      setTimeout(() => {
-        Promise.all(
-          homeData.hotTvShows.slice(0, 2).map(async (show) => {
-            try {
-              const detailsRes = await getDoubanDetails(show.id);
-              if (detailsRes.code === 200 && detailsRes.data) {
-                return {
-                  id: show.id,
-                  plot_summary: detailsRes.data.plot_summary,
-                  backdrop: detailsRes.data.backdrop,
-                  trailerUrl: detailsRes.data.trailerUrl,
-                };
+      const pendingShows = homeData.hotTvShows
+        .slice(0, 2)
+        .filter((show) => !scheduledTvDetailsRef.current.has(String(show.id)));
+      if (pendingShows.length > 0) {
+        pendingShows.forEach((show) => scheduledTvDetailsRef.current.add(String(show.id)));
+        const timer = setTimeout(() => {
+          Promise.all(
+            pendingShows.map(async (show) => {
+              try {
+                const detailsRes = await getDoubanDetails(show.id);
+                if (detailsRes.code === 200 && detailsRes.data) {
+                  return {
+                    id: show.id,
+                    plot_summary: detailsRes.data.plot_summary,
+                    backdrop: detailsRes.data.backdrop,
+                    trailerUrl: detailsRes.data.trailerUrl,
+                  };
+                }
+              } catch (error) {
+                console.warn(`获取剧集 ${show.id} 详情失败:`, error);
               }
-            } catch (error) {
-              console.warn(`获取剧集 ${show.id} 详情失败:`, error);
-            }
-            return null;
-          })
-        ).then((results) => {
-          dispatch({
-            type: 'UPDATE_HOT_TV_SHOWS',
-            payload: (prev) => {
-              const base = prev.length > 0 ? prev : homeData.hotTvShows;
-              return base.map(s => {
-                const detail = results.find(r => r?.id === s.id);
-                return detail ? { ...s, ...detail } : s;
-              });
-            }
+              return null;
+            })
+          ).then((results) => {
+            dispatch({
+              type: 'UPDATE_HOT_TV_SHOWS',
+              payload: (prev) => {
+                const base = prev.length > 0 ? prev : homeData.hotTvShows;
+                return base.map(s => {
+                  const detail = results.find(r => r?.id === s.id);
+                  return detail ? { ...s, ...detail } : s;
+                });
+              }
+            });
           });
-        });
-      }, 2000);
+        }, 2000);
+        detailTimersRef.current.push(timer);
+      }
     }
 
     // 延迟加载动漫详情 - 只在显示动漫模块时加载
     if (state.homePageConfig.showNewAnime && homeData.hotAnime.length > 0) {
-      setTimeout(() => {
-        const anime = homeData.hotAnime[0];
-        getDoubanDetails(anime.id)
-          .then((detailsRes) => {
-            if (detailsRes.code === 200 && detailsRes.data) {
-              dispatch({
-                type: 'UPDATE_HOT_ANIME',
-                payload: (prev) => {
-                  const base = prev.length > 0 ? prev : homeData.hotAnime;
-                  return base.map(a => a.id === anime.id ? { ...a, ...detailsRes.data } : a);
-                }
-              });
-            }
-          })
-          .catch((error) => {
-            console.warn(`获取动漫 ${anime.id} 详情失败:`, error);
-          });
-      }, 3000);
+      const pendingAnime = homeData.hotAnime
+        .slice(0, 1)
+        .filter((anime) => !scheduledAnimeDetailsRef.current.has(String(anime.id)));
+      if (pendingAnime.length > 0) {
+        pendingAnime.forEach((anime) => scheduledAnimeDetailsRef.current.add(String(anime.id)));
+        const timer = setTimeout(() => {
+          const anime = pendingAnime[0];
+          getDoubanDetails(anime.id)
+            .then((detailsRes) => {
+              if (detailsRes.code === 200 && detailsRes.data) {
+                dispatch({
+                  type: 'UPDATE_HOT_ANIME',
+                  payload: (prev) => {
+                    const base = prev.length > 0 ? prev : homeData.hotAnime;
+                    return base.map(a => a.id === anime.id ? { ...a, ...detailsRes.data } : a);
+                  }
+                });
+              }
+            })
+            .catch((error) => {
+              console.warn(`获取动漫 ${anime.id} 详情失败:`, error);
+            });
+        }, 3000);
+        detailTimersRef.current.push(timer);
+      }
     }
 
     // 延迟加载综艺详情 - 只在显示综艺模块时加载
     if (state.homePageConfig.showHotVariety && homeData.hotVarietyShows.length > 0) {
-      setTimeout(() => {
-        const show = homeData.hotVarietyShows[0];
-        getDoubanDetails(show.id)
-          .then((detailsRes) => {
-            if (detailsRes.code === 200 && detailsRes.data) {
-              dispatch({
-                type: 'UPDATE_HOT_VARIETY_SHOWS',
-                payload: (prev) => {
-                  const base = prev.length > 0 ? prev : homeData.hotVarietyShows;
-                  return base.map(s => s.id === show.id ? { ...s, ...detailsRes.data } : s);
-                }
-              });
-            }
-          })
-          .catch((error) => {
-            console.warn(`获取综艺 ${show.id} 详情失败:`, error);
-          });
-      }, 3000);
+      const pendingVariety = homeData.hotVarietyShows
+        .slice(0, 1)
+        .filter((show) => !scheduledVarietyDetailsRef.current.has(String(show.id)));
+      if (pendingVariety.length > 0) {
+        pendingVariety.forEach((show) => scheduledVarietyDetailsRef.current.add(String(show.id)));
+        const timer = setTimeout(() => {
+          const show = pendingVariety[0];
+          getDoubanDetails(show.id)
+            .then((detailsRes) => {
+              if (detailsRes.code === 200 && detailsRes.data) {
+                dispatch({
+                  type: 'UPDATE_HOT_VARIETY_SHOWS',
+                  payload: (prev) => {
+                    const base = prev.length > 0 ? prev : homeData.hotVarietyShows;
+                    return base.map(s => s.id === show.id ? { ...s, ...detailsRes.data } : s);
+                  }
+                });
+              }
+            })
+            .catch((error) => {
+              console.warn(`获取综艺 ${show.id} 详情失败:`, error);
+            });
+        }, 3000);
+        detailTimersRef.current.push(timer);
+      }
     }
+  }, [
+    state.homePageConfig.showHotMovies,
+    state.homePageConfig.showHotTvShows,
+    state.homePageConfig.showNewAnime,
+    state.homePageConfig.showHotVariety,
+    homeData?.hotMovies,
+    homeData?.hotTvShows,
+    homeData?.hotAnime,
+    homeData?.hotVarietyShows,
+  ]);
 
-    // 🔄 异步加载即将上映数据
+  // 🔄 异步加载即将上映数据
+  useEffect(() => {
+    if (!state.homePageConfig.showUpcomingReleases) return;
+    if (releaseCalendarLoadedRef.current) return;
+    releaseCalendarLoadedRef.current = true;
+
+    let cancelled = false;
+
     fetch('/api/release-calendar?limit=100')
       .then(res => {
         if (!res.ok) {
@@ -737,6 +792,7 @@ function HomeClient({ initialConfig }: {
         return res.json();
       })
       .then(upcomingData => {
+        if (cancelled) return;
         if (upcomingData?.items) {
           const releases = upcomingData.items;
           console.log('📅 获取到的即将上映数据:', releases.length, '条');
@@ -790,10 +846,15 @@ function HomeClient({ initialConfig }: {
         }
       })
       .catch(error => {
+        if (cancelled) return;
         console.warn('获取即将上映数据失败:', error);
         dispatch({ type: 'SET_UPCOMING_RELEASES', payload: [] });
       });
-  }, [homeData, state.homePageConfig]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [state.homePageConfig.showUpcomingReleases]);
 
   // 🚀 TanStack Query - 使用 useMutation 管理清空收藏操作
   // 特性：乐观更新（立即清空 UI）+ 错误回滚（失败时恢复数据）
@@ -810,7 +871,7 @@ function HomeClient({ initialConfig }: {
   // 🔥 Show cinematic loading screen while data is being fetched
   // This ensures users see the beautiful loading animation instead of skeleton screens
   // 🔥 Use overlay instead of unmounting to prevent component remount issues
-  const showCinematicLoading = loading;
+  const showCinematicLoading = loading && !loadingOverlayExpired;
 
   return (
     <PageLayout>
@@ -1436,7 +1497,7 @@ function HomeClient({ initialConfig }: {
                   </Link>
                 </div>
                 <ScrollableRow enableVirtualization={true}>
-                  {loading
+                  {loading && hotMovies.length === 0
                     ? // 加载状态显示灰色占位数据
                     Array.from({ length: 8 }).map((_, index) => (
                       <SkeletonCard key={index} />
@@ -1479,7 +1540,7 @@ function HomeClient({ initialConfig }: {
                   </Link>
                 </div>
                 <ScrollableRow enableVirtualization={true}>
-                  {loading
+                  {loading && hotTvShows.length === 0
                     ? // 加载状态显示灰色占位数据
                     Array.from({ length: 8 }).map((_, index) => (
                       <SkeletonCard key={index} />
@@ -1522,7 +1583,7 @@ function HomeClient({ initialConfig }: {
                   </Link>
                 </div>
                 <ScrollableRow enableVirtualization={true}>
-                  {loading
+                  {loading && todayAnimes.length === 0
                     ? // 加载状态显示灰色占位数据
                     Array.from({ length: 8 }).map((_, index) => (
                       <SkeletonCard key={index} />
@@ -1572,7 +1633,7 @@ function HomeClient({ initialConfig }: {
                   </Link>
                 </div>
                 <ScrollableRow enableVirtualization={true}>
-                  {loading
+                  {loading && hotVarietyShows.length === 0
                     ? // 加载状态显示灰色占位数据
                     Array.from({ length: 8 }).map((_, index) => (
                       <SkeletonCard key={index} />
@@ -1615,7 +1676,7 @@ function HomeClient({ initialConfig }: {
                   </Link>
                 </div>
                 <ScrollableRow enableVirtualization={true}>
-                  {loading
+                  {loading && hotShortDramas.length === 0
                     ? // 加载状态显示灰色占位数据
                     Array.from({ length: 8 }).map((_, index) => (
                       <SkeletonCard key={index} />

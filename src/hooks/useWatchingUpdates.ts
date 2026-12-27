@@ -15,10 +15,9 @@
  * 4. 对比原始集数，判断是否有更新
  */
 
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { usePlayRecordsArrayQuery } from './usePlayRecordsQuery';
-import { useSourceMapQuery } from './useSourcesQuery';
-import { useRemindersQuery } from './useRemindersQuery';
+import { playRecordsQueryOptions } from './usePlayRecordsQuery';
 import type { PlayRecord } from '@/lib/types';
 import type { Reminder } from '@/lib/db.client';
 
@@ -64,51 +63,12 @@ export interface WatchingUpdate {
 
 /**
  * 获取观看时的原始总集数，如果没有记录则使用当前播放记录中的集数
- * 关键修复：对于旧数据，同步修复original_episodes，避免被后续更新覆盖
  */
-async function getOriginalEpisodes(record: PlayRecord & { key: string }, videoId: string, recordKey: string): Promise<number> {
-  // 添加详细调试信息
-  console.log(`🔍 getOriginalEpisodes 调试信息 - ${record.title}:`, {
-    'record.original_episodes': record.original_episodes,
-    'record.total_episodes': record.total_episodes,
-    '类型检查': typeof record.original_episodes,
-    '完整记录': record
-  });
-
-  // 🔑 关键修复：不信任内存中的 original_episodes（可能来自缓存）
-  // 始终从数据库重新读取最新的 original_episodes
-  try {
-    console.log(`🔍 从数据库读取最新的原始集数: ${record.title}`);
-    const freshRecordsResponse = await fetch('/api/playrecords');
-    if (freshRecordsResponse.ok) {
-      const freshRecords = await freshRecordsResponse.json();
-      const freshRecord = freshRecords[recordKey];
-
-      if (freshRecord?.original_episodes && freshRecord.original_episodes > 0) {
-        console.log(`📚 从数据库读取到最新原始集数: ${record.title} = ${freshRecord.original_episodes}集 (当前播放记录: ${record.total_episodes}集)`);
-        return freshRecord.original_episodes;
-      }
-    }
-  } catch (error) {
-    console.warn(`⚠️ 从数据库读取原始集数失败: ${record.title}，使用内存值`, error);
-  }
-
-  // 备用方案：如果数据库读取失败，使用内存中的值
+function getOriginalEpisodes(record: PlayRecord & { key: string }): number {
   if (record.original_episodes && record.original_episodes > 0) {
-    console.log(`📚 使用内存中的原始集数: ${record.title} = ${record.original_episodes}集 (当前播放记录: ${record.total_episodes}集)`);
     return record.original_episodes;
   }
-
-  // 🔑 如果数据库中也没有 original_episodes，使用当前 total_episodes
-  // 但不要写回数据库！只返回值，让首次保存时自然设置
-  if ((record.original_episodes === undefined || record.original_episodes === null) && record.total_episodes > 0) {
-    console.log(`⚠️ ${record.title} 缺少原始集数，使用当前值 ${record.total_episodes}集（不写入数据库）`);
-    return record.total_episodes;
-  }
-
-  // 都没有的话，使用当前播放记录集数（最后的fallback）
-  console.log(`⚠️ 该剧集未找到原始集数记录，使用当前播放记录集数: ${record.title} = ${record.total_episodes}集`);
-  return record.total_episodes;
+  return record.total_episodes || 0;
 }
 
 /**
@@ -163,8 +123,7 @@ async function checkSingleRecordUpdate(
     });
 
     // 获取观看时的原始总集数（不会被自动更新影响）
-    const recordKey = record.key;
-    const originalTotalEpisodes = await getOriginalEpisodes(record, videoId, recordKey);
+    const originalTotalEpisodes = getOriginalEpisodes(record);
 
     console.log(`📊 [追番更新] ${record.title} 集数对比:`, {
       '原始集数': originalTotalEpisodes,
@@ -267,6 +226,25 @@ export function useWatchingUpdatesQuery(options?: {
   forceRefresh?: boolean;
 }) {
   const queryClient = useQueryClient();
+  const [canCheckUpdates, setCanCheckUpdates] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const start = () => setCanCheckUpdates(true);
+    const idleWindow = window as Window & {
+      requestIdleCallback?: (callback: () => void, opts?: { timeout?: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+
+    if (idleWindow.requestIdleCallback) {
+      const idleId = idleWindow.requestIdleCallback(start, { timeout: 3000 });
+      return () => idleWindow.cancelIdleCallback?.(idleId);
+    }
+
+    const timer = setTimeout(start, 1500);
+    return () => clearTimeout(timer);
+  }, []);
 
   return useQuery({
     queryKey: ['watchingUpdates', options?.forceRefresh ? Date.now() : 'cached'] as const,
@@ -274,17 +252,10 @@ export function useWatchingUpdatesQuery(options?: {
       console.log('🔄 [追番更新] 开始检查追番更新...');
 
       // 🔑 在 queryFn 内部获取依赖数据，确保每次都是最新的
-      const playRecordsArray = await queryClient.ensureQueryData({
-        queryKey: ['playRecords', 'array'],
-        queryFn: async () => {
-          const response = await fetch('/api/playrecords');
-          if (!response.ok) throw new Error('Failed to fetch play records');
-          const data = await response.json() as Record<string, PlayRecord>;
-          return Object.entries(data)
-            .map(([key, record]) => ({ ...record, key }))
-            .sort((a, b) => (b.save_time || 0) - (a.save_time || 0));
-        },
-      });
+      const playRecords = await queryClient.ensureQueryData(playRecordsQueryOptions);
+      const playRecordsArray = Object.entries(playRecords)
+        .map(([key, record]) => ({ ...record, key }))
+        .sort((a, b) => (b.save_time || 0) - (a.save_time || 0));
 
       const sourceMap = await queryClient.ensureQueryData({
         queryKey: ['sources', 'map'],
@@ -579,8 +550,8 @@ export function useWatchingUpdatesQuery(options?: {
       }
       return undefined;
     },
-    // 只在启用时执行
-    enabled: options?.enabled !== false,
+    // 只在启用时执行（空闲后再检查，避免与首屏数据争抢网络）
+    enabled: options?.enabled !== false && canCheckUpdates,
     // 不自动重试，避免过多请求
     retry: false,
   });

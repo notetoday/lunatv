@@ -99,9 +99,9 @@ export async function getRecommendedShortDramas(
   const cacheKey = getCacheKey('recommends', { category, size });
 
   try {
-    // 检查缓存
+    // 检查缓存（忽略历史遗留的空数组缓存）
     const cached = await getCache(cacheKey);
-    if (cached) {
+    if (Array.isArray(cached) && cached.length > 0) {
       return cached;
     }
 
